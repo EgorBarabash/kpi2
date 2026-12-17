@@ -58,7 +58,7 @@ DB:
 
 ## 5. Порти й зовнішні інтеграції
 
-- **Порт HTTP in** - на межі Backend, між WebUI і Router (NFR-01); HTTPS, бо cookie має прапорець Secure. Через нього йдуть `submitApplication`, `getAvailablePlayers`, `login`; повертаються результат, `ApplicationError(BR-xx)`, 401 і 403.
+- **Порт HTTP in** - на межі Backend, між WebUI і Router (NFR-01); HTTPS, бо cookie має прапорець Secure. Через нього йдуть `submitApplication`, `getAvailablePlayers`, `login`; повертаються результат, `ApplicationError(BR-xx)`, 401 і 403. На діаграмі REST API - lollipop на порту HTTP in; WebUI стоїть над портом і потребує REST API (socket).
 - **Порт SQL out** - на межі Backend, між DbClient і БД; потребує інтерфейсу SQL, який надає БД (`query`, `insert`). БД - окремий процес усередині межі системи, а не `<<external>>`: її схема - ER з лаби 1, і жодна інша система її не використовує.
 - **Зовнішніх систем немає.** В UC-04 їх немає. OIDC-провайдер суперечить NFR-09 (вхід за email і паролем); SMTP потрібен лише для сповіщень і скидання пароля, а вони поза обсягом.
 - **Конкурентність:** ApplicationService виконує `submitApplication` в одній транзакції (`runInTransaction` від DbClient). Перевірка BR-04 (друга за ADR 0012, після BR-07) читає турнір через `findByIdForUpdate` і блокує його до commit, тож заявки на один турнір обробляються по черзі. Додатково БД має унікальний індекс (tournament_id, team_id) для заявок не в статусі rejected. Деталі - ADR 0016.
@@ -81,8 +81,9 @@ DB:
 3. Є всі компоненти розділу 3 і лише вони; кожен на діаграмі або в аудиті має посилання на учасника лаби 3, сутність ER або REQ.
 4. Усередині Backend усі залежності - пунктирні стрілки від залежного (Router -> AuthMiddleware -> ApplicationController, Router -> AuthController, контролери -> сервіси, сервіси -> репозиторії й DbClient, репозиторії -> DbClient); lollipop/socket - лише на портах: REST API (HTTP in) і SQL (наданий БД, потрібний SQL out).
 5. Імена інтерфейсів і методів збігаються з повідомленнями лаби 3 (розділ 4); нові методи позначені "(нове)", замінені - "(замінює …)".
-6. На межі Backend два порти з підписами: HTTP in (WebUI -> Router) і SQL out (DbClient -> БД); `<<external>>` немає, а аудит пояснює чому (розділ 5).
-7. На сервері сесія не зберігається (JWT, розділ 5): компонента-сховища сесій немає, ER не змінено. 401 видає AuthMiddleware, 403 - ApplicationController для BR-07 (NFR-10); інших HTTP-кодів немає, ApplicationService кодів не має (ADR 0014).
-8. Видно, де гарантується NFR-07: транзакція `runInTransaction` від DbClient, `findByIdForUpdate` у TournamentRepository, унікальний індекс у БД (ADR 0016).
+6. На межі Backend два порти з підписами: HTTP in (WebUI -> Router) і SQL out (DbClient -> БД); REST API - lollipop саме на порту HTTP in, SQL - lollipop біля БД, з'єднаний з портом SQL out; `<<external>>` немає, а аудит пояснює чому (розділ 5).
+7. На сервері сесія не зберігається (JWT, розділ 5): компонента-сховища сесій немає, ER не змінено. 401 видає AuthMiddleware, 403 - ApplicationController для BR-07 (NFR-10); інших HTTP-кодів немає, ApplicationService кодів не має (ADR 0014). На діаграмі коди - note біля AuthMiddleware ("401: немає токена або exp минув") і біля ApplicationController ("BR-07 -> 403, NFR-10").
+8. Видно, де гарантується NFR-07: транзакція `runInTransaction` від DbClient, `findByIdForUpdate` у TournamentRepository, унікальний індекс у БД (ADR 0016); індекс - note біля БД ("унікальний індекс (tournament_id, team_id) для заявок не в статусі rejected").
 9. `audit.md`: трасування кожного компонента й залежності до ER, вимог, діаграм лаби 3 і процесу лаби 4; перевірка напряму залежностей; топ-3 розбіжності (зокрема DbClient між репозиторіями й БД замість прямих запитів лаби 3).
 10. Є ADR 0016 (конкурентність) і 0017 (Auth) у MADR.
+11. Діаграма охайна: шари стопкою, підписи не накладаються на компоненти, перетинів стрілок мінімум; єдиний допустимий перетин - `runInTransaction` (ApplicationService -> DbClient) з `findByEmail`, бо стрілка обходить пакет Data Access (обмеження розкладки PlantUML), аудит його фіксує.
