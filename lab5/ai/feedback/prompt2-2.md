@@ -1,0 +1,1 @@
+2. Lollipop REST API висить біля лівого краю Backend, а порт HTTP in - угорі, тож інтерфейс не приєднано до порту. Суперечить розділу 5 і критерію 6: REST API надає саме порт HTTP in. Spec не каже, де малювати інтерфейс. Виправити spec: REST API - lollipop на порту HTTP in, WebUI потребує його (socket), WebUI стоїть над портом.

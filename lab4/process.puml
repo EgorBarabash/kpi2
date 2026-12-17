@@ -1,0 +1,109 @@
+@startuml process
+title UC-04 "Подати заявку на турнір": один процес для сценаріїв S-01…S-12
+
+skinparam defaultFontName Arial
+skinparam ActivityBackgroundColor #F5F5FF
+skinparam ActivityBorderColor #6464A0
+skinparam ActivityDiamondBackgroundColor #FFF8E1
+skinparam ActivityDiamondBorderColor #B08800
+skinparam NoteBackgroundColor #FFFFF0
+skinparam NoteBorderColor #A0A0A0
+skinparam ArrowColor #444444
+skinparam SwimlaneTitleFontStyle bold
+
+' spec v3. Вузли даних (розділ 4, критерій 7): дія показує сутність ER другим рядком
+' "дані: ...", ромб - у своєму тексті "BR-xx (Сутність): питання?" (розділ 6).
+' Мінімальний варіант (spec не визначає позначення в дії): курсивний рядок у самій дії,
+' однаково для всіх дій, без окремих нотаток.
+' Кінці (розділ 5, критерій 1): обидва в доріжці Представника, назва - на стрілці до stop.
+' Рендер - локальний plantuml.jar: онлайн-сервер 1.2026.11beta1 падає на fork
+' усередині if/repeat ("Cannot find fork").
+
+' ===== Кроки 1-2: вибір турніру і доступні гравці =====
+|Представник команди|
+start
+:Обрати турнір і відкрити форму заявки>
+note right
+  <b>Повідомлення 1</b> - запит доступних гравців
+  Представник -> ApplicationService, синхронне
+  без відповіді склад обрати неможливо, процес далі не йде
+end note
+
+|ApplicationService|
+:Знайти доступних гравців\n(активні учасники команди з роллю player)\n<i>дані: Team_Member, Team_Member_Role</i>;
+
+' ===== Цикл repeat - кроки 3-10 =====
+|Представник команди|
+repeat
+  :Обрати склад заявки;
+  :Надіслати заявку>
+  note right
+    <b>Повідомлення 2</b> - заявка
+    Представник -> ApplicationService, синхронне, чекає відповіді
+    без відповіді заявку не створено; Представник може надіслати ще раз
+  end note
+
+  |ApplicationService|
+  ' Порядок перевірок - ADR 0012: BR-07 -> BR-04 -> BR-06 -> BR-01 -> BR-05 -> BR-03 -> BR-02
+  if (BR-07 (Team_Member_Role): чи є в представника\nактивна роль captain або coach?) then ([є роль captain або coach])
+    if (BR-04 (Tournament): чи турнір має\nстатус registration?) then ([статус registration])
+      if (BR-06 (Tournament, Tournament_Application):\nчи є вільні місця в турнірі?) then ([заявок accepted < max_teams])
+        if (BR-01 (Tournament_Application): чи команда\nвже має заявку на цей турнір?) then ([немає заявки команди\nне в статусі rejected])
+          ' Fork/join - розділ 8: дві незалежні гілки читання, без виходу всередині
+          fork
+            :Знайти гравців складу з акаунтом\nдля гри турніру\n<i>дані: Game_Account</i>;
+          fork again
+            :Знайти активних гравців команди\n<i>дані: Team_Member, Team_Member_Role</i>;
+          end fork
+          if (BR-05 (Tournament, Team_Member, Team_Member_Role):\nчи склад допустимий?) then ([min_team_players ≤ кількість ≤ max_team_players\nі всі гравці складу - активні гравці команди])
+            if (BR-03 (Game_Account): чи всі гравці складу\nмають акаунт для гри турніру?) then ([усі мають акаунт])
+              if (BR-02 (Tournament_Application): чи гравців складу\nне заявлено за іншу команду?) then ([жодного гравця складу немає\nв іншій заявці не в статусі rejected])
+                :Зберегти заявку зі статусом pending\nразом зі складом\n<i>дані: Tournament_Application</i>;
+                :Повідомити представнику\nпро створену заявку>
+                note right
+                  <b>Повідомлення 4</b> - створена заявка
+                  ApplicationService -> Представник
+                end note
+                |Представник команди|
+                -> кінець "Заявку створено";
+                stop
+              else ([інакше])
+              endif
+            else ([інакше])
+              ' Доріжку задано явно: після stop у гілці успіху PlantUML лишає доріжку Представника
+              |ApplicationService|
+              :Знайти заміну з акаунтом\nсеред активних гравців поза складом\n<i>дані: Game_Account</i>;
+              if (Чи є заміна (Game_Account): чи є серед активних\nгравців поза складом гравець з акаунтом?) then ([так])
+              else ([інакше])
+              endif
+            endif
+          else ([інакше])
+          endif
+        else ([інакше])
+        endif
+      else ([інакше])
+      endif
+    else ([інакше])
+    endif
+  else ([інакше])
+  endif
+
+  ' Усі гілки помилок сходяться в одну дію (крок 6); номер BR видно в умовах гілок
+  |ApplicationService|
+  :Визначити, чи помилку\nвиправляє зміна складу;
+  note right
+    виправні (ADR 0015): BR-05, BR-02, BR-03 із заміною
+    тупикові: BR-07, BR-04, BR-06, BR-01, BR-03 без заміни
+  end note
+  :Повідомити помилку BR-xx>
+  note right
+    <b>Повідомлення 3</b> - помилка
+    ApplicationService -> Представник
+    реакція - ромб "Змінити склад?"
+  end note
+
+  |Представник команди|
+repeat while (Змінити склад?) is ([помилку виправляє зміна складу\nі Представник змінює склад]) not ([інакше])
+-> кінець "Заявку не створено";
+stop
+@enduml

@@ -1,0 +1,110 @@
+@startuml component
+' Діаграма компонентів системи для UC-04 "Подати заявку на турнір" (lab5/spec.md, v3)
+skinparam componentStyle uml2
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam packageStyle rectangle
+skinparam nodesep 45
+skinparam ranksep 55
+' Рушій розкладки smetana: компактніша розкладка, шари стопкою
+!pragma layout smetana
+
+actor "Представник команди" as Rep
+
+' Мінімальний варіант: назва межі системи - назва системи з Use Case діаграми лаби 2
+rectangle "Платформа аматорських кіберспортивних турнірів" {
+
+  component "WebUI" as UI
+
+  ' Інтерфейси портів Backend (розділ 5); lollipop/socket - лише тут (розділ 2, критерій 4)
+  interface "REST API" as IRest
+  interface "SQL" as ISql
+
+  component "Backend" as BE {
+    portin "HTTP in" as pHttp
+    portout "SQL out" as pSql
+
+    package "API" {
+      component "Router" as Router
+      component "AuthController" as AuthCtrl
+      component "AuthMiddleware" as AuthMw
+      component "ApplicationController" as AppCtrl
+      ' Критерій 7: коди - note
+      note right of AuthMw
+        401: немає токена
+        або exp минув
+      end note
+      note right of AppCtrl
+        BR-07 -> 403, NFR-10
+      end note
+    }
+
+    package "Service" {
+      component "AuthService" as AuthSvc
+      component "ApplicationService" as AppSvc
+    }
+
+    package "Data Access" {
+      component "UserRepository" as UserRepo
+      component "GameAccountRepository" as GaRepo
+      component "ApplicationRepository" as AppRepo
+      component "TournamentRepository" as TourRepo
+      component "TeamMemberRepository" as TmRepo
+      ' DbClient - під репозиторіями (розділ 3, ADR 0016)
+      component "DbClient" as Db
+    }
+  }
+
+  database "БД" as DB
+  ' Критерій 8: індекс - note
+  note left of DB
+    унікальний індекс (tournament_id, team_id)
+    для заявок не в статусі rejected
+  end note
+}
+
+' Актор працює з WebUI (мінімальний варіант: звичайна асоціація)
+Rep -down-> UI
+
+' Критерій 6: WebUI над портом; REST API - lollipop на порту HTTP in, WebUI потребує його (socket)
+UI --( IRest
+IRest -down- pHttp
+' Delegation: порт передає запити в Router (лекція 11, §11.9.1)
+pHttp -down-> Router
+
+' API (розділ 4): Router -> AuthController для login; Router -> AuthMiddleware -> ApplicationController
+Router .down.> AuthCtrl : login
+Router .down.> AuthMw : submitApplication,\ngetAvailablePlayers
+AuthMw .down.> AppCtrl : submitApplication,\ngetAvailablePlayers\n(+ userId)
+
+' API -> Service
+AuthCtrl .down.> AuthSvc : login
+AuthMw .down.> AuthSvc : verifyToken,\nissueToken
+AppCtrl .down.> AppSvc : submitApplication,\ngetAvailablePlayers
+
+' Service -> Data Access
+AuthSvc .down.> UserRepo : findByEmail
+AppSvc .down.> GaRepo : findUsersWithAccount
+AppSvc .down.> AppRepo : findNotRejectedByTeam,\ncountAccepted,\nfindPlayersInNotRejected,\nsave
+AppSvc .down.> TourRepo : findByIdForUpdate
+AppSvc .down.> TmRepo : findActiveRoles,\nfindActivePlayers
+' Критерій 11: єдиний допустимий перетин - runInTransaction обходить пакет Data Access і перетинає findByEmail
+AppSvc .down.> Db : runInTransaction
+
+' Репозиторії -> DbClient (query / insert ідуть через DbClient)
+UserRepo .down.> Db : query
+GaRepo .down.> Db : query
+AppRepo .down.> Db : query, insert
+TourRepo .down.> Db : query
+TmRepo .down.> Db : query
+
+' Delegation назовні: DbClient -> порт SQL out, який потребує SQL; SQL надає БД (lollipop)
+Db -down-> pSql
+pSql --( ISql
+ISql -down- DB
+
+' Розкладка: компоненти одного шару поруч
+AuthCtrl -[hidden]right- AuthMw
+AuthSvc -[hidden]right- AppSvc
+
+@enduml
