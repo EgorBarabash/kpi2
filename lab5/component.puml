@@ -1,0 +1,97 @@
+@startuml component
+' Діаграма компонентів системи для UC-04 "Подати заявку на турнір" (lab5/spec.md, v2)
+skinparam componentStyle uml2
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam packageStyle rectangle
+skinparam nodesep 40
+skinparam ranksep 50
+
+actor "Представник команди" as Rep
+
+' Мінімальний варіант: назва межі системи - назва системи з Use Case діаграми лаби 2
+rectangle "Платформа аматорських кіберспортивних турнірів" {
+
+  component "WebUI" as UI
+
+  ' Інтерфейси портів Backend (розділ 5); lollipop/socket - лише тут (розділ 2, критерій 4)
+  interface "REST API" as IRest
+  interface "SQL" as ISql
+
+  component "Backend" as BE {
+    portin "HTTP in" as pHttp
+    portout "SQL out" as pSql
+
+    package "API" {
+      component "Router" as Router
+      component "AuthController" as AuthCtrl
+      component "AuthMiddleware" as AuthMw
+      component "ApplicationController" as AppCtrl
+    }
+
+    package "Service" {
+      component "ApplicationService" as AppSvc
+      component "AuthService" as AuthSvc
+    }
+
+    package "Data Access" {
+      component "TournamentRepository" as TourRepo
+      component "TeamMemberRepository" as TmRepo
+      component "GameAccountRepository" as GaRepo
+      component "ApplicationRepository" as AppRepo
+      component "UserRepository" as UserRepo
+      component "DbClient" as Db
+    }
+  }
+
+  database "БД" as DB
+}
+
+' Актор працює з WebUI (мінімальний варіант: звичайна асоціація)
+Rep -down-> UI
+
+' Порт HTTP in надає REST API; WebUI його потребує
+UI --( IRest
+pHttp -() IRest
+' Delegation: порт передає запити в Router (як у лекції 11, §11.9.1)
+pHttp -down-> Router
+
+' API (розділ 4): Router -> AuthController для login; решта - через AuthMiddleware до ApplicationController
+Router .down.> AuthCtrl : login
+Router .down.> AuthMw : submitApplication,\ngetAvailablePlayers
+AuthMw .down.> AppCtrl : submitApplication,\ngetAvailablePlayers\n(+ userId)
+
+' API -> Service
+AuthCtrl .down.> AuthSvc : login
+AuthMw .down.> AuthSvc : verifyToken,\nissueToken
+AppCtrl .down.> AppSvc : submitApplication,\ngetAvailablePlayers
+
+' Service -> Data Access
+AppSvc .down.> TourRepo : findByIdForUpdate
+AppSvc .down.> TmRepo : findActiveRoles,\nfindActivePlayers
+AppSvc .down.> GaRepo : findUsersWithAccount
+AppSvc .down.> AppRepo : findNotRejectedByTeam,\ncountAccepted,\nfindPlayersInNotRejected,\nsave
+AppSvc .down.> Db : runInTransaction
+AuthSvc .down.> UserRepo : findByEmail
+
+' Репозиторії -> DbClient (query / insert ідуть через DbClient)
+TourRepo .down.> Db : query
+TmRepo .down.> Db : query
+GaRepo .down.> Db : query
+AppRepo .down.> Db : query, insert
+UserRepo .down.> Db : query
+
+' Delegation назовні: DbClient -> порт SQL out, який потребує SQL; SQL надає БД
+Db -down-> pSql
+pSql --( ISql
+DB -() ISql
+
+' Розкладка: шари стопкою, порядок у шарі зліва направо
+AuthCtrl -[hidden]right- AuthMw
+AppSvc -[hidden]right- AuthSvc
+TourRepo -[hidden]right- TmRepo
+TmRepo -[hidden]right- GaRepo
+GaRepo -[hidden]right- AppRepo
+AppRepo -[hidden]right- UserRepo
+
+@enduml
